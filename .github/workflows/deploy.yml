@@ -1,0 +1,148 @@
+name: Build and Deploy GenAI Diffusion Video Reasoning Agents Mega Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout 36 GenAI, Vision, Reasoning & Agent Milestones
+        run: |
+          mkdir -p /tmp/repos
+          GH="github.com"
+          DF_REPO="https://${GH}/huggingface/diffusers.git"
+          CF_REPO="https://${GH}/comfyanonymous/ComfyUI.git"
+          CV_REPO="https://${GH}/opencv/opencv.git"
+          IF_REPO="https://${GH}/deepinsight/insightface.git"
+          ES_REPO="https://${GH}/xinntao/Real-ESRGAN.git"
+          VL_REPO="https://${GH}/vllm-project/vllm.git"
+          R1_REPO="https://${GH}/huggingface/open-r1.git"
+          US_REPO="https://${GH}/unslothai/unsloth.git"
+          LG_REPO="https://${GH}/langchain-ai/langgraph.git"
+          AG_REPO="https://${GH}/microsoft/autogen.git"
+          OH_REPO="https://${GH}/All-Hands-AI/OpenHands.git"
+
+          pick_tag() {
+            git ls-remote --tags --refs "$1" | awk -F/ '{print $3}' | grep -E "$2" | grep -vE 'rc|alpha|beta|dev|\^' | sort -V | head -n 1
+          }
+
+          clone_sparse() {
+            local REPO="$1" TAG="$2" DEST="$3"; shift 3
+            if [ -z "$TAG" ]; then
+              echo "Skipping empty tag for $DEST"
+              return 0
+            fi
+            git clone --depth 1 --filter=blob:none --sparse --branch "$TAG" "$REPO" "/tmp/repos/$DEST"
+            git -C "/tmp/repos/$DEST" sparse-checkout set --no-cone "$@"
+          }
+
+          # 1. HuggingFace Diffusers (6 milestones)
+          for pair in \
+            "diffusers-v0.1:^v0\.1\." \
+            "diffusers-v0.14:^v0\.14\." \
+            "diffusers-v0.19:^v0\.19\." \
+            "diffusers-v0.25:^v0\.25\." \
+            "diffusers-v0.30:^v0\.30\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag "$DF_REPO" "$PAT")
+            clone_sparse "$DF_REPO" "$TAG" "$DIR" src/diffusers/models src/diffusers/schedulers src/diffusers/pipelines/stable_diffusion src/diffusers/pipelines/stable_diffusion_xl src/diffusers/pipelines/stable_video_diffusion src/diffusers/pipelines/flux
+          done
+          git clone --depth 1 --filter=blob:none --sparse "$DF_REPO" "/tmp/repos/diffusers-latest"
+          git -C "/tmp/repos/diffusers-latest" sparse-checkout set --no-cone src/diffusers/models/transformers src/diffusers/models/autoencoders src/diffusers/schedulers src/diffusers/pipelines/flux
+
+          # 2. ComfyUI (5 milestones)
+          for pair in \
+            "comfyui-v0.0.1:^v0\.0\." \
+            "comfyui-v0.1.0:^v0\.1\." \
+            "comfyui-v0.2.0:^v0\.2\." \
+            "comfyui-v0.3.0:^v0\.3\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag "$CF_REPO" "$PAT")
+            clone_sparse "$CF_REPO" "$TAG" "$DIR" execution.py comfy comfy_execution
+          done
+          git clone --depth 1 --filter=blob:none --sparse "$CF_REPO" "/tmp/repos/comfyui-latest"
+          git -C "/tmp/repos/comfyui-latest" sparse-checkout set --no-cone execution.py comfy comfy_execution
+
+          # 3. OpenCV C++ Vision & Editing Core (6 milestones)
+          for pair in \
+            "opencv-2.4:^2\.4\.13" \
+            "opencv-3.4:^3\.4\.0$" \
+            "opencv-4.0:^4\.0\.0$" \
+            "opencv-4.5:^4\.5\.0$" \
+            "opencv-4.9:^4\.9\.0$"; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag "$CV_REPO" "$PAT")
+            clone_sparse "$CV_REPO" "$TAG" "$DIR" modules/core/src modules/core/include modules/imgproc/src modules/dnn/src modules/video/src
+          done
+          git clone --depth 1 --filter=blob:none --sparse "$CV_REPO" "/tmp/repos/opencv-latest"
+          git -C "/tmp/repos/opencv-latest" sparse-checkout set --no-cone modules/core/src modules/core/include modules/imgproc/src modules/dnn/src modules/video/src
+
+          # 4. InsightFace & Real-ESRGAN (5 milestones)
+          for pair in "insightface-v0.2:^v0\.2" "insightface-v0.7:^v0\.7"; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag "$IF_REPO" "$PAT")
+            clone_sparse "$IF_REPO" "$TAG" "$DIR" python-package/insightface
+          done
+          git clone --depth 1 --filter=blob:none --sparse "$IF_REPO" "/tmp/repos/insightface-latest"
+          git -C "/tmp/repos/insightface-latest" sparse-checkout set --no-cone python-package/insightface
+
+          T_ES1=$(pick_tag "$ES_REPO" '^v0\.1\.')
+          clone_sparse "$ES_REPO" "$T_ES1" "realesrgan-v0.1" realesrgan
+          git clone --depth 1 --filter=blob:none --sparse "$ES_REPO" "/tmp/repos/realesrgan-latest"
+          git -C "/tmp/repos/realesrgan-latest" sparse-checkout set --no-cone realesrgan
+
+          # 5. vLLM Inference & Reasoning Engine (5 milestones)
+          for pair in \
+            "vllm-v0.2:^v0\.2\." \
+            "vllm-v0.4:^v0\.4\." \
+            "vllm-v0.6:^v0\.6\." \
+            "vllm-v0.8:^v0\.8\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag "$VL_REPO" "$PAT")
+            clone_sparse "$VL_REPO" "$TAG" "$DIR" vllm/core vllm/engine vllm/spec_decode vllm/worker vllm/v1 vllm/reasoning
+          done
+          git clone --depth 1 --filter=blob:none --sparse "$VL_REPO" "/tmp/repos/vllm-latest"
+          git -C "/tmp/repos/vllm-latest" sparse-checkout set --no-cone vllm/v1 vllm/reasoning
+
+          # 6. Open-R1 GRPO & Unsloth Triton Kernels (4 milestones)
+          T_R1=$(pick_tag "$R1_REPO" '^v0\.1\.')
+          clone_sparse "$R1_REPO" "$T_R1" "open-r1-v0.1" src/open_r1
+          git clone --depth 1 --filter=blob:none --sparse "$R1_REPO" "/tmp/repos/open-r1-latest"
+          git -C "/tmp/repos/open-r1-latest" sparse-checkout set --no-cone src/open_r1
+
+          T_US=$(pick_tag "$US_REPO" '2024\.')
+          clone_sparse "$US_REPO" "$T_US" "unsloth-2024" unsloth/kernels unsloth/models
+          git clone --depth 1 --filter=blob:none --sparse "$US_REPO" "/tmp/repos/unsloth-latest"
+          git -C "/tmp/repos/unsloth-latest" sparse-checkout set --no-cone unsloth/kernels unsloth/models
+
+          # 7. Bare-Bones AI Agents: LangGraph, AutoGen & OpenHands (5 milestones)
+          T_LG=$(pick_tag "$LG_REPO" '0\.1\.')
+          clone_sparse "$LG_REPO" "$T_LG" "langgraph-0.1" libs/langgraph/langgraph
+          git clone --depth 1 --filter=blob:none --sparse "$LG_REPO" "/tmp/repos/langgraph-latest"
+          git -C "/tmp/repos/langgraph-latest" sparse-checkout set --no-cone libs/langgraph/langgraph
+
+          T_AG=$(pick_tag "$AG_REPO" '^v0\.2\.')
+          clone_sparse "$AG_REPO" "$T_AG" "autogen-v0.2" autogen/agentchat
+          git clone --depth 1 --filter=blob:none --sparse "$AG_REPO" "/tmp/repos/autogen-latest"
+          git -C "/tmp/repos/autogen-latest" sparse-checkout set --no-cone python/packages/autogen-core/src python/packages/autogen-agentchat/src
+
+          git clone --depth 1 --filter=blob:none --sparse "$OH_REPO" "/tmp/repos/openhands-latest"
+          git -C "/tmp/repos/openhands-latest" sparse-checkout set --no-cone openhands/controller openhands/agenthub openhands/events
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
