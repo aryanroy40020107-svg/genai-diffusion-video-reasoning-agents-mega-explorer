@@ -1,0 +1,2 @@
+# genai-diffusion-video-reasoning-agents-mega-explorer
+Multi-version clickable Python/C++/CUDA/Triton explorer across 36 milestones: Diffusers (DDPM -> ControlNet -> SDXL -> Flux DiT -> Video), ComfyUI, OpenCV (2.4 -> UMat -> Universal Intrinsics), InsightFace &amp; Real-ESRGAN, vLLM (PagedAttention -> V1 Engine), Open-R1 GRPO &amp; Unsloth Triton kernels, and LangGraph, AutoGen &amp; OpenHands agents.
